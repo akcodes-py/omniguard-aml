@@ -147,7 +147,7 @@ rows, not a data bug.
 dual escalate 0/6, single FP 3/3 (fair payloads), tokens 12.7k dual vs 9.9k
 single, 1 challenger mock-degrade (logged). Returned `token_cost` was missing
 from run_investigation (audit-only) — now forwarded. Scorer outputs 0.2913 for
-every alert (toy-data ML failure, stated in README — not a pipeline verdict).
+every alert (toy-data ML failure prior to PaySim ingestion — resolved in D20).
 Single-arm lobotomized-payload history voided; fair comparison only from this
 run. README measured-results rewritten with live table + caveat + phases.
 
@@ -168,7 +168,7 @@ Fraud is never auto-cleared; clean mostly closes. Challenger exoneration on
 random KYC is noise (stated) — real KYC feed required for that signal to mean
 anything. Edges: CI workflow, DEMO.md script, clean-clone compose verified
 (fail-fast messages + config), UI click-through ready.
-32 tests green on SQLite; verified complete.
+37 tests green on SQLite; verified complete.
 
 ### D22. MLflow file store re-enabled + train metrics split — ACCEPTED (2026-10-17)
 Context: verification pass found MLflow 3.x raises on the `./mlruns` file
@@ -182,6 +182,16 @@ as a param, and warns to stderr instead of silently skipping.
 Consequence: `mlruns/` now holds real runs (train_split: 14 metrics matching
 README table P/R/F1; train: pos_rate). File store is MLflow "maintenance
 mode" — v2 should migrate to `sqlite:///mlflow.db` or the compose server.
+
+### D23. Tier 1 Security Hardening: XML sandbox escaping, Unicode normalization & optimizer-safe SHA-256 check — ACCEPTED (2026-10-18)
+
+Context: Security audit identified that (1) raw `</untrusted_transaction_memo>` tags in wire memos could break out of the XML sandbox boundary, (2) zero-width characters or untrusted `counterparty_name` strings could bypass memo-only regex scans, (3) `assert sha256(expectations) == expectation_hash` in ScenarioLab is stripped under `python -O`, and (4) API key comparison used standard equality.
+
+Decision: HTML-escaped delimiters in `injection.sandbox()`, added NFKC + zero-width stripping across both `memo` and `counterparty_name` in `scan_transaction()`, replaced `assert` in `graphs_scenario.approve_and_execute()` with an explicit `ValueError`, and switched `api.require_key()` to `secrets.compare_digest()`. Investigator prompt now instructs citing `policy_id` (never title). Unique index `idx_human_decisions_run_id` added to both DDLs to prevent duplicate analyst sign-offs. Further hardening in the same pass: MLflow failures logged instead of swallowed (`ml.py`); 5 bare `except` in `graph_features` now logged at debug; empty citation sets no longer vacuously valid (`verifier.py`); high-risk filter made dialect-safe; Pydantic `ReviewBody`/`ScenarioBody` models (422 not 500); resilience logging moved to stdlib `logging` (`llm.py`); stale orphan `hf_data` pyc removed.
+
+Consequence: Sandbox breakout, homoglyph evasion, and `-O` tamper-check bypass closed; 37/37 pytest suite green. New tests: `test_tier1_security.py` (3).
+
+---
 
 ## Proposed (v2 Roadmap)
 

@@ -50,6 +50,20 @@ CREATE TABLE IF NOT EXISTS alerts (
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- Regulated case records. Account/customer identifiers are AES-256-GCM
+-- ciphertext produced by security.encryption (never plaintext at rest).
+CREATE TABLE IF NOT EXISTS cases (
+    case_id           TEXT PRIMARY KEY,
+    alert_id          TEXT,
+    account_id_enc    TEXT NOT NULL,
+    customer_id_enc   TEXT,
+    assigned_analyst  TEXT NOT NULL,
+    status            TEXT NOT NULL DEFAULT 'OPEN',
+    created_at        TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS cases_analyst_idx ON cases (assigned_analyst, status);
+CREATE INDEX IF NOT EXISTS cases_alert_idx ON cases (alert_id);
+
 CREATE TABLE IF NOT EXISTS graph_features (
     alert_id TEXT PRIMARY KEY REFERENCES alerts(alert_id),
     pagerank REAL,
@@ -108,6 +122,7 @@ CREATE TABLE IF NOT EXISTS human_decisions (
     stale_rerun INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE UNIQUE INDEX IF NOT EXISTS idx_human_decisions_run_id ON human_decisions(run_id);
 
 CREATE TABLE IF NOT EXISTS model_promotions (
     promotion_id TEXT PRIMARY KEY,
@@ -118,6 +133,26 @@ CREATE TABLE IF NOT EXISTS model_promotions (
     promoted_by TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- Security event audit trail (OWASP A09:2025). Append-only; metadata only.
+CREATE TABLE IF NOT EXISTS security_events (
+    event_id       TEXT PRIMARY KEY,
+    timestamp      TEXT NOT NULL,
+    case_id        TEXT NOT NULL,
+    owasp_category TEXT NOT NULL,
+    action_taken   TEXT NOT NULL,
+    details        TEXT
+);
+CREATE INDEX IF NOT EXISTS security_events_case_idx ON security_events (case_id, timestamp);
+
+DROP TRIGGER IF EXISTS security_events_no_update;
+CREATE TRIGGER security_events_no_update
+BEFORE UPDATE ON security_events
+BEGIN SELECT RAISE(ABORT, 'security_events is append-only'); END;
+DROP TRIGGER IF EXISTS security_events_no_delete;
+CREATE TRIGGER security_events_no_delete
+BEFORE DELETE ON security_events
+BEGIN SELECT RAISE(ABORT, 'security_events is append-only'); END;
 
 CREATE TABLE IF NOT EXISTS risk_concerns (
     concern_id TEXT PRIMARY KEY,

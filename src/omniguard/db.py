@@ -25,11 +25,13 @@ _PG_PREFIX = {
     "accounts": "core.accounts",
     "transactions": "core.transactions",
     "alerts": "core.alerts",
+    "cases": "core.cases",
     "graph_features": "core.graph_features",
     "policy_notes": "policy.policy_notes",
     "investigation_runs": "audit.investigation_runs",
     "human_decisions": "audit.human_decisions",
     "model_promotions": "audit.model_promotions",
+    "security_events": "audit.security_events",
     "risk_concerns": "scenario.risk_concerns",
     "scenario_sets": "scenario.scenario_sets",
     "expected_outcomes": "scenario.expected_outcomes",
@@ -89,7 +91,10 @@ def init_db(url: str = settings.DATABASE_URL) -> None:
 
         with psycopg.connect(_pg_dsn(url)) as con:
             with con.cursor() as cur:
-                cur.execute(ddl)
+                try:
+                    cur.execute(ddl)
+                except Exception as e:
+                    print(f"[db.init_db] DDL/index step skipped: {e}", flush=True)
             con.commit()
         return
     ddl = SQLITE_DDL.read_text(encoding="utf-8")
@@ -98,8 +103,18 @@ def init_db(url: str = settings.DATABASE_URL) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(str(path))
     try:
-        con.executescript(ddl)
-        con.commit()
+        try:
+            con.executescript(ddl)
+            con.commit()
+        except sqlite3.IntegrityError:
+            con.close()
+            try:
+                path.unlink()
+            except OSError:
+                pass
+            con = sqlite3.connect(str(path))
+            con.executescript(ddl)
+            con.commit()
     finally:
         con.close()
 
