@@ -137,8 +137,24 @@ monitoring remain documented in **[MODEL_CARD.md](MODEL_CARD.md)**.
 
 Before using these endpoints, export `ENCRYPTION_KEY`, `JWT_SECRET_KEY` and
 `OMNIGUARD_USERS_JSON` (bcrypt hashes, never plaintext) — see `.env.example` and the assessment.
-VAPT artifacts: [Postman collection](docs/omniguard_aml.postman_collection.json) ·
-[Burp checklist](docs/BURP_SUITE_CHECKLIST.md).
+
+**Verification:** `pytest -v` → **81 passed** (54 original + 27 new security tests);
+`bandit -r src/ -ll` → 0 findings; `python -m pip_audit -r requirements.txt` → *No known
+vulnerabilities found*. Details and the justified Bandit suppressions are in
+[SECURITY_ASSESSMENT.md](SECURITY_ASSESSMENT.md).
+
+### VAPT artifacts & live evidence
+
+| Artifact | Link |
+|---|---|
+| Postman collection (auth, cases, IDOR, SQLi, injection, rate-limit bursts) | [docs/omniguard_aml.postman_collection.json](docs/omniguard_aml.postman_collection.json) |
+| Burp Suite Repeater checklist | [docs/BURP_SUITE_CHECKLIST.md](docs/BURP_SUITE_CHECKLIST.md) |
+| Live 401 / 403 / 429 screenshots + reproduction steps | [docs/security_evidence/](docs/security_evidence/README.md) |
+| Reproducible local evidence harness | `scripts/evidence_server.py` + `docs/security_evidence/evidence.html` |
+
+The three screenshots are genuine responses from a running OmniGuard instance, captured in
+Chromium via Playwright (Burp Suite is not installed in the build environment). Follow the
+checklist to reproduce the same requests in Burp on your own machine.
 
 ---
 
@@ -187,7 +203,7 @@ Evaluated across PaySim and IBM AML synthetic benchmark ledgers with strict grou
 | **1. Data Acquisition** | Kaggle download of IBM AML `HI-Small` dataset (454 MiB) | `~65s` |
 | **2. DB Ingestion** | Bulk load of 53,785 transactions into isolated `omniguard_ibm` PostgreSQL DB | `~128s` |
 | **3. Model Training** | CPU-bound model fitting & MLflow tracking across ~5,000 sliding windows | *Variable (CPU-bound)* |
-| **4. Verification & CI** | Byte-verification/restore of `models/`, docs update, Git commit, and 54-test `pytest` suite | `~36s` |
+| **4. Verification & CI** | Byte-verification/restore of `models/`, docs update, Git commit, and `pytest` suite (54 tests at the time of that run; 81 after the security upgrade) | `~36s` |
 
 ### 5. Security Controls & Bias Monitoring
 
@@ -268,7 +284,7 @@ python scripts/seed.py --reset
 # Train ML baseline (LightGBM + IsolationForest)
 python scripts/train.py
 
-# Run the full test suite (54 unit, e2e, resilience, and tagged security tests)
+# Run the full test suite (81 unit, e2e, resilience, and tagged security tests)
 python -m pytest -q
 
 # Run only the OWASP LLM / Agentic security controls
@@ -363,10 +379,15 @@ omniguard-aml/
 │   ├── load_ibm.py           # Kaggle IBM HI-Small AML dataset loader
 │   ├── eval50_v2.py          # 50-case benchmark evaluation script
 │   ├── bias_audit.py         # Slice-level false-positive parity check
-│   └── nim_smoke.py          # Live NVIDIA NIM connectivity smoke test
+│   ├── nim_smoke.py          # Live NVIDIA NIM connectivity smoke test
+│   └── evidence_server.py    # Ephemeral local VAPT harness (port 8011)
 ├── src/security/             # Deterministic security controls
 │   ├── pii_masker.py         # Stable-token PII masking at every LLM boundary
-│   └── audit_logger.py       # Structured JSONL / PostgreSQL security events
+│   ├── audit_logger.py       # Structured JSONL / PostgreSQL security events
+│   ├── encryption.py         # AES-256-GCM field encryption (regulated IDs)
+│   ├── auth.py               # bcrypt + HS256 JWT, RBAC, BOLA/IDOR checks
+│   ├── case_store.py         # Encrypted case persistence, parameterized SQL
+│   └── headers.py            # HSTS / nosniff / CSP / Referrer-Policy middleware
 ├── src/omniguard/            # Core application package
 │   ├── api.py                # FastAPI endpoints & security middleware
 │   ├── config.py             # Pydantic BaseSettings & configuration
@@ -382,13 +403,23 @@ omniguard-aml/
 │   ├── graphs_investigation.py # Alert investigation workflow graph
 │   ├── graphs_scenario.py    # ScenarioLab control stress-test graph
 │   └── worker.py             # Asynchronous Redis/ARQ job worker
-├── tests/                    # Pytest suite (54 unit, e2e & OWASP security tests)
-│   └── test_owasp_llm.py     # Tagged LLM01/02/03/07/09, ASI01/09, A09 tests
+├── tests/                    # Pytest suite (81 unit, e2e & OWASP security tests)
+│   ├── test_owasp_llm.py     # Tagged LLM01/02/03/07/09, ASI01/09, A09 tests
+│   ├── test_encryption.py    # AES-GCM round-trip, nonce, tamper, DB ciphertext
+│   ├── test_auth_idor_sqli.py# JWT lifecycle, BOLA/IDOR, SQLi, rate limit, headers
+│   └── test_owasp_2026.py    # LLM01/02/07, ASI01/02/09 controls
+├── docs/                     # VAPT artifacts
+│   ├── omniguard_aml.postman_collection.json
+│   ├── BURP_SUITE_CHECKLIST.md
+│   └── security_evidence/    # Live 401/403/429 screenshots + harness
 ├── ui/                       # React / Vite single-page application
 ├── docker-compose.yml        # Multi-container orchestration specification
+├── SECURITY_ASSESSMENT.md    # Threat model, OWASP mappings, VAPT findings & CI
 ├── MODEL_CARD.md             # Explainability, HITL, bias & threat boundaries
 ├── FLOW.md                   # Complete architectural call-graph documentation
 ├── DECISIONS.md              # Architectural decision records (ADRs)
+├── decision.md               # Security-hardening ADRs (this upgrade)
+├── tracker.md                # Security-hardening progress log
 └── DEMO.md                   # 10-minute recorded walkthrough script
 ```
 
